@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#0b1220">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Projetor Mouse</title>
+<style>
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none}
+  html,body{margin:0;height:100%;background:#0b1220;color:#e5e7eb;font-family:system-ui,-apple-system,Roboto,sans-serif;overflow:hidden;overscroll-behavior:none}
+  body{display:flex;flex-direction:column;padding:10px 10px calc(10px + env(safe-area-inset-bottom))}
+  header{display:flex;align-items:center;justify-content:space-between;padding:2px 4px 10px}
+  .st{display:flex;align-items:center;gap:8px;font-size:14px;color:#9ca3af}
+  .dot{width:10px;height:10px;border-radius:50%;background:#f59e0b}
+  .on .dot{background:#22c55e}
+  .chip{background:#1f2937;color:#e5e7eb;border:0;border-radius:999px;padding:7px 14px;font-size:14px}
+  #pad{flex:1;border-radius:22px;background:radial-gradient(circle at 50% 40%,#1e293b,#111827);border:1px solid #273449;
+       touch-action:none;display:flex;align-items:center;justify-content:center;text-align:center;color:#64748b;font-size:14px;line-height:1.7;padding:20px;position:relative}
+  #pad.active{border-color:#3b82f6}
+  .row{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:10px}
+  .row.three{grid-template-columns:repeat(3,1fr)}
+  .btn{background:#1f2937;border:0;color:#f3f4f6;border-radius:16px;padding:14px 4px;font-size:15px;display:flex;flex-direction:column;align-items:center;gap:3px}
+  .btn b{font-size:22px;font-weight:400;line-height:1}
+  .btn:active,.chip:active{background:#374151}
+  #mirror{margin-top:10px;width:100%;border:0;border-radius:18px;padding:18px;font-size:18px;font-weight:600;color:#fff;
+          background:linear-gradient(135deg,#2563eb,#7c3aed)}
+  #mirror:active{opacity:.85}
+  .sheet{position:fixed;inset:0;background:rgba(0,0,0,.6);display:none;align-items:flex-end;z-index:10}
+  .sheet.show{display:flex}
+  .card{background:#111827;width:100%;border-radius:22px 22px 0 0;padding:20px 18px calc(20px + env(safe-area-inset-bottom));max-height:80vh;overflow:auto}
+  .card h2{margin:0 0 12px;font-size:19px}
+  .card ol{margin:0 0 14px;padding-left:22px;line-height:1.8;font-size:16px}
+  .card p{color:#9ca3af;font-size:14px;margin:0 0 14px}
+  .full{width:100%;border:0;border-radius:14px;padding:15px;font-size:16px;background:#2563eb;color:#fff;margin-top:6px}
+  .full.gray{background:#1f2937}
+  input{width:100%;padding:15px;border-radius:14px;border:1px solid #374151;background:#0b1220;color:#fff;font-size:17px;user-select:text;-webkit-user-select:text}
+  .grid{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin-bottom:10px}
+  .grid button{background:#1f2937;border:0;color:#f3f4f6;border-radius:12px;padding:14px 8px;font-size:14px;text-align:left}
+  #toast{position:fixed;left:50%;top:16px;transform:translateX(-50%);background:#f59e0b;color:#111;padding:10px 16px;border-radius:12px;font-size:14px;display:none;z-index:20;max-width:90%}
+</style>
+</head>
+<body>
+<header>
+  <div class="st" id="st"><span class="dot"></span><span id="stText">Conectando…</span></div>
+  <button class="chip" onclick="send('qr')">QR na tela</button>
+</header>
+
+<div id="pad">Deslize para mover o cursor<br>Toque = clique · Segure = clique longo<br>2 dedos = rolar · Toque com 2 dedos = voltar</div>
+
+<div class="row three">
+  <button class="btn" onclick="send('b')"><b>◀</b>Voltar</button>
+  <button class="btn" onclick="send('h')"><b>⌂</b>Início</button>
+  <button class="btn" onclick="send('r')"><b>▢</b>Abertos</button>
+</div>
+<div class="row">
+  <button class="btn" onclick="send('v-')"><b>🔉</b>Vol −</button>
+  <button class="btn" onclick="send('v+')"><b>🔊</b>Vol +</button>
+  <button class="btn" onclick="openSheet('kb');setTimeout(()=>kbInput.focus(),150)"><b>⌨️</b>Digitar</button>
+  <button class="btn" onclick="loadApps()"><b>▦</b>Apps</button>
+</div>
+<button id="mirror" onclick="send('mirror')">📲 Espelhar a tela do celular</button>
+
+<div class="sheet" id="mirrorSheet" onclick="if(event.target===this)closeSheets()">
+  <div class="card">
+    <h2 id="mTitle">Espelhamento aberto no projetor ✅</h2>
+    <ol id="mSteps"></ol>
+    <p>O celular e o projetor precisam estar no mesmo Wi-Fi.</p>
+    <button class="full" onclick="closeSheets()">Entendi</button>
+  </div>
+</div>
+
+<div class="sheet" id="kb" onclick="if(event.target===this)closeSheets()">
+  <div class="card">
+    <h2>Digitar no projetor</h2>
+    <p>Antes, toque no campo de texto do projetor (ex.: busca do YouTube).</p>
+    <input id="kbInput" placeholder="Escreva aqui…" autocomplete="off" enterkeyhint="send">
+    <button class="full" onclick="sendText()">Enviar texto</button>
+    <button class="full gray" onclick="send('enter')">Confirmar / Enter ⏎</button>
+  </div>
+</div>
+
+<div class="sheet" id="apps" onclick="if(event.target===this)closeSheets()">
+  <div class="card">
+    <h2>Abrir app no projetor</h2>
+    <div class="grid" id="appGrid"></div>
+    <button class="full gray" onclick="closeSheets()">Fechar</button>
+  </div>
+</div>
+
+<div id="toast"></div>
+
+<script>
+let ws, ok = false;
+const st = document.getElementById('st'), stText = document.getElementById('stText');
+const kbInput = document.getElementById('kbInput');
+
+function connect(){
+  ws = new WebSocket('ws://' + location.host + '/ws');
+  ws.onopen = () => { ok = true; st.classList.add('on'); stText.textContent = 'Conectado ao projetor'; };
+  ws.onclose = () => { ok = false; st.classList.remove('on'); stText.textContent = 'Reconectando…'; setTimeout(connect, 1500); };
+  ws.onerror = () => ws.close();
+  ws.onmessage = e => onMsg(e.data);
+}
+function send(m){ if (ok && ws.readyState === 1) ws.send(m); }
+function vib(ms){ if (navigator.vibrate) navigator.vibrate(ms); }
+function toast(t){ const el = document.getElementById('toast'); el.textContent = t; el.style.display = 'block'; clearTimeout(el._t); el._t = setTimeout(() => el.style.display = 'none', 3000); }
+function openSheet(id){ closeSheets(); document.getElementById(id).classList.add('show'); }
+function closeSheets(){ document.querySelectorAll('.sheet').forEach(s => s.classList.remove('show')); }
+
+const isIOS = /iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+function onMsg(m){
+  if (m.startsWith('toast ')) return toast(m.slice(6));
+  if (m.startsWith('mirror')) {
+    const found = m.startsWith('mirror ok');
+    document.getElementById('mTitle').textContent = found
+      ? 'Receptor aberto no projetor ✅ (' + m.slice(10) + ')'
+      : 'Agora é só espelhar pelo celular';
+    const steps = isIOS
+      ? ['Deslize de cima para baixo no canto direito da tela (Central de Controle).',
+         'Toque em <b>Espelhar Tela</b> (dois retângulos).',
+         'Escolha o nome que aparece na tela do projetor.']
+      : ['Deslize a barra de notificações para baixo (duas vezes).',
+         'Toque em <b>Transmitir</b>, <b>Smart View</b> ou <b>Espelhamento de tela</b>.',
+         'Escolha o nome que aparece na tela do projetor.'];
+    if (!found) steps.unshift('No projetor, abra o app de espelhamento pelo botão <b>Apps</b> (ex.: Screen Mirroring, EShare).');
+    document.getElementById('mSteps').innerHTML = steps.map(s => '<li>' + s + '</li>').join('');
+    openSheet('mirrorSheet');
+  }
+}
+
+function sendText(){
+  const t = kbInput.value;
+  if (!t) return;
+  send('t ' + t); kbInput.value = ''; vib(10);
+}
+kbInput.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); if (kbInput.value) sendText(); else send('enter'); } });
+
+function loadApps(){
+  openSheet('apps');
+  const g = document.getElementById('appGrid');
+  g.innerHTML = '<p>Carregando…</p>';
+  fetch('/apps').then(r => r.json()).then(list => {
+    g.innerHTML = '';
+    list.forEach(a => {
+      const b = document.createElement('button');
+      b.textContent = a.n;
+      b.onclick = () => { send('open ' + a.p); closeSheets(); };
+      g.appendChild(b);
+    });
+  }).catch(() => g.innerHTML = '<p>Não consegui listar os apps.</p>');
+}
+
+// ---------- touchpad ----------
+const pad = document.getElementById('pad');
+let lx = 0, ly = 0, startT = 0, moved = 0, fingers = 0, longTimer = null, longFired = false;
+let accX = 0, accY = 0, scrollAcc = 0, lastAvgY = 0, raf = false;
+
+function avgY(t){ let s = 0; for (const p of t) s += p.clientY; return s / t.length; }
+function flushMove(){
+  raf = false;
+  if (Math.abs(accX) < 0.1 && Math.abs(accY) < 0.1) return;
+  send('m ' + accX.toFixed(1) + ' ' + accY.toFixed(1));
+  accX = 0; accY = 0;
+}
+setInterval(() => { if (Math.abs(scrollAcc) > 3) { send('s ' + scrollAcc.toFixed(0)); scrollAcc = 0; } }, 280);
+
+pad.addEventListener('touchstart', e => {
+  e.preventDefault();
+  pad.classList.add('active');
+  fingers = Math.max(fingers, e.touches.length);
+  if (e.touches.length === 1) {
+    lx = e.touches[0].clientX; ly = e.touches[0].clientY;
+    startT = Date.now(); moved = 0; longFired = false; fingers = 1;
+    clearTimeout(longTimer);
+    longTimer = setTimeout(() => { if (moved < 10) { longFired = true; send('l'); vib(40); } }, 600);
+  } else {
+    clearTimeout(longTimer);
+    lastAvgY = avgY(e.touches);
+  }
+}, {passive:false});
+
+pad.addEventListener('touchmove', e => {
+  e.preventDefault();
+  if (e.touches.length >= 2) {
+    const y = avgY(e.touches);
+    const dy = y - lastAvgY;
+    lastAvgY = y; moved += Math.abs(dy);
+    scrollAcc += dy;
+    return;
+  }
+  const t = e.touches[0];
+  const dx = t.clientX - lx, dy = t.clientY - ly;
+  lx = t.clientX; ly = t.clientY;
+  moved += Math.abs(dx) + Math.abs(dy);
+  if (moved > 10) clearTimeout(longTimer);
+  const sp = Math.hypot(dx, dy);
+  const f = sp > 14 ? 3.0 : sp > 6 ? 2.0 : 1.3;
+  accX += dx * f; accY += dy * f;
+  if (!raf) { raf = true; requestAnimationFrame(flushMove); }
+}, {passive:false});
+
+pad.addEventListener('touchend', e => {
+  e.preventDefault();
+  if (e.touches.length > 0) return;
+  pad.classList.remove('active');
+  clearTimeout(longTimer);
+  const quick = Date.now() - startT < 300 && moved < 10;
+  if (fingers === 1 && !longFired && quick) { send('c'); vib(12); }
+  else if (fingers >= 2 && quick) { send('b'); vib(12); }
+  fingers = 0;
+}, {passive:false});
+
+// mouse do computador também funciona
+let mdown = false, mmoved = 0;
+pad.addEventListener('mousedown', e => { mdown = true; mmoved = 0; lx = e.clientX; ly = e.clientY; });
+window.addEventListener('mousemove', e => { if (!mdown) return; const dx = e.clientX - lx, dy = e.clientY - ly; lx = e.clientX; ly = e.clientY; mmoved += Math.abs(dx) + Math.abs(dy); accX += dx * 1.5; accY += dy * 1.5; if (!raf) { raf = true; requestAnimationFrame(flushMove); } });
+window.addEventListener('mouseup', () => { if (mdown && mmoved < 4) send('c'); mdown = false; });
+pad.addEventListener('wheel', e => { e.preventDefault(); scrollAcc -= e.deltaY / 3; }, {passive:false});
+
+connect();
+</script>
+</body>
+</html>
