@@ -94,10 +94,10 @@ public class MouseService extends AccessibilityService implements WebServer.Hand
         screenH = dm.heightPixels;
         cx = screenW / 2f;
         cy = screenH / 2f;
-        createCursor();
-        createQrBox();
         server = new WebServer(PORT, this);
         server.start();
+        try { createCursor(); } catch (Exception ignored) { }
+        try { createQrBox(); } catch (Exception ignored) { }
         showQr(true);
     }
 
@@ -334,7 +334,7 @@ public class MouseService extends AccessibilityService implements WebServer.Hand
             case "v-": volume(AudioManager.ADJUST_LOWER); break;
             case "t": typeText(arg); break;
             case "enter": pressEnter(); break;
-            case "qr": showQr(qrBox.getVisibility() != View.VISIBLE); break;
+            case "qr": showQr(qrBox == null || qrBox.getVisibility() != View.VISIBLE); break;
             case "open": openApp(arg); break;
             case "mirror": mirror(); break;
         }
@@ -342,6 +342,7 @@ public class MouseService extends AccessibilityService implements WebServer.Hand
 
     // ---------------- ações ----------------
     private void showCursor() {
+        if (cursor == null) return;
         cursor.setVisibility(View.VISIBLE);
         ui.removeCallbacks(hideCursor);
         ui.postDelayed(hideCursor, 15000);
@@ -351,9 +352,11 @@ public class MouseService extends AccessibilityService implements WebServer.Hand
         float k = screenW / 1280f; // mesma sensação em qualquer resolução
         cx = Math.max(0, Math.min(screenW - 1, cx + dx * k));
         cy = Math.max(0, Math.min(screenH - 1, cy + dy * k));
-        cursorLp.x = (int) cx;
-        cursorLp.y = (int) cy;
-        try { wm.updateViewLayout(cursor, cursorLp); } catch (Exception ignored) { }
+        if (cursorLp != null) {
+            cursorLp.x = (int) cx;
+            cursorLp.y = (int) cy;
+            try { wm.updateViewLayout(cursor, cursorLp); } catch (Exception ignored) { }
+        }
         showCursor();
     }
 
