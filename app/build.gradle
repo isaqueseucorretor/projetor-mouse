@@ -10,14 +10,26 @@ android {
         applicationId 'com.isaque.projetormouse'
         minSdk 24
         targetSdk 29
-        versionCode 2
-        versionName '1.1'
+        versionCode 3
+        versionName '1.2'
+    }
+
+    signingConfigs {
+        fixa {
+            storeFile file('projetor.jks')
+            storePassword 'projetor'
+            keyAlias 'projetor'
+            keyPassword 'projetor'
+        }
     }
 
     buildTypes {
+        debug {
+            signingConfig signingConfigs.fixa
+        }
         release {
             minifyEnabled false
-            signingConfig signingConfigs.debug
+            signingConfig signingConfigs.fixa
         }
     }
 

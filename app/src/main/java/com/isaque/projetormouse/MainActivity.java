@@ -20,7 +20,7 @@ public class MainActivity extends Activity {
 
     private final Handler ui = new Handler(Looper.getMainLooper());
     private ImageView qr;
-    private TextView status, url;
+    private TextView status, url, err;
     private Button activate;
     private String lastUrl = "";
 
@@ -69,6 +69,12 @@ public class MainActivity extends Activity {
         });
         root.addView(activate);
 
+        err = text("", h / 50f, 0xFFF87171);
+        err.setGravity(Gravity.LEFT);
+        err.setPadding(0, h / 40, 0, 0);
+        err.setMaxLines(8);
+        root.addView(err);
+
         setContentView(root);
     }
 
@@ -106,5 +112,7 @@ public class MainActivity extends Activity {
             activate.setVisibility(View.VISIBLE);
             activate.requestFocus();
         }
+        String e = App.lastError(this);
+        err.setText(e == null ? "" : "Último erro (mande uma foto disto):\n" + e);
     }
 }

@@ -75,10 +75,12 @@ public class MouseService extends AccessibilityService implements WebServer.Hand
     };
     private final Runnable refreshQr = new Runnable() {
         @Override public void run() {
-            if (qrBox != null && qrBox.getVisibility() == View.VISIBLE) {
-                updateQr();
-                ui.postDelayed(this, 4000);
-            }
+            try {
+                if (qrBox != null && qrBox.getVisibility() == View.VISIBLE) {
+                    updateQr();
+                    ui.postDelayed(this, 4000);
+                }
+            } catch (Throwable e) { App.saveError(MouseService.this, e); }
         }
     };
 
@@ -86,6 +88,14 @@ public class MouseService extends AccessibilityService implements WebServer.Hand
     @Override
     protected void onServiceConnected() {
         super.onServiceConnected();
+        try {
+            start();
+        } catch (Throwable e) {
+            App.saveError(this, e);
+        }
+    }
+
+    private void start() {
         instance = this;
         wm = (WindowManager) getSystemService(Context.WINDOW_SERVICE);
         DisplayMetrics dm = new DisplayMetrics();
@@ -96,8 +106,8 @@ public class MouseService extends AccessibilityService implements WebServer.Hand
         cy = screenH / 2f;
         server = new WebServer(PORT, this);
         server.start();
-        try { createCursor(); } catch (Exception ignored) { }
-        try { createQrBox(); } catch (Exception ignored) { }
+        try { createCursor(); } catch (Throwable e) { App.saveError(this, e); }
+        try { createQrBox(); } catch (Throwable e) { App.saveError(this, e); }
         showQr(true);
     }
 
@@ -263,16 +273,18 @@ public class MouseService extends AccessibilityService implements WebServer.Hand
     void showQr(final boolean show) {
         ui.post(new Runnable() {
             @Override public void run() {
-                if (qrBox == null) return;
-                if (show) {
-                    shownUrl = "";
-                    updateQr();
-                    qrBox.setVisibility(View.VISIBLE);
-                    ui.removeCallbacks(refreshQr);
-                    ui.postDelayed(refreshQr, 4000);
-                } else {
-                    qrBox.setVisibility(View.GONE);
-                }
+                try {
+                    if (qrBox == null) return;
+                    if (show) {
+                        shownUrl = "";
+                        updateQr();
+                        qrBox.setVisibility(View.VISIBLE);
+                        ui.removeCallbacks(refreshQr);
+                        ui.postDelayed(refreshQr, 4000);
+                    } else {
+                        qrBox.setVisibility(View.GONE);
+                    }
+                } catch (Throwable e) { App.saveError(MouseService.this, e); }
             }
         });
     }
@@ -309,7 +321,7 @@ public class MouseService extends AccessibilityService implements WebServer.Hand
     public void onMessage(final String msg) {
         ui.post(new Runnable() {
             @Override public void run() {
-                try { command(msg); } catch (Exception ignored) { }
+                try { command(msg); } catch (Throwable e) { App.saveError(MouseService.this, e); }
             }
         });
     }
