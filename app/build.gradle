@@ -10,8 +10,8 @@ android {
         applicationId 'com.isaque.projetormouse'
         minSdk 24
         targetSdk 29
-        versionCode 3
-        versionName '1.2'
+        versionCode 4
+        versionName '1.3'
     }
 
     signingConfigs {

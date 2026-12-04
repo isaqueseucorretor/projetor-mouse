@@ -91,6 +91,7 @@ public class MainActivity extends Activity {
     @Override protected void onPause() { super.onPause(); ui.removeCallbacks(tick); }
 
     private void refresh() {
+        if (MouseService.instance == null) BootReceiver.ensureEnabled(this);
         boolean on = MouseService.instance != null;
         String u = MouseService.getUrl();
         if (u == null) {
@@ -107,7 +108,10 @@ public class MainActivity extends Activity {
             status.setTextColor(0xFF34D399);
             activate.setVisibility(View.GONE);
         } else {
-            status.setText("Falta 1 passo: em Acessibilidade, ative \"Projetor Mouse\".");
+            status.setText(BootReceiver.canSelfEnable(this)
+                    ? "Ativando sozinho… aguarde alguns segundos."
+                    : "Falta 1 passo: ative \"Projetor Mouse\" em Acessibilidade.\n"
+                    + "Se ele desligar sozinho, libere uma vez pelo ADB (veja no celular).");
             status.setTextColor(0xFFFBBF24);
             activate.setVisibility(View.VISIBLE);
             activate.requestFocus();
