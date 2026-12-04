@@ -39,6 +39,8 @@ public class WebServer {
     private final List<OutputStream> clients = new CopyOnWriteArrayList<>();
     private volatile ServerSocket server;
     private volatile boolean running;
+    /** Porta realmente em uso (pula portas ocupadas por outros apps). */
+    public static volatile int activePort = 0;
 
     public WebServer(int port, Handler handler) {
         this.port = port;
@@ -62,7 +64,17 @@ public class WebServer {
     private void acceptLoop() {
         while (running) {
             try {
-                server = new ServerSocket(port);
+                server = null;
+                for (int p = port; p < port + 10 && server == null; p++) {
+                    try {
+                        ServerSocket ss = new ServerSocket();
+                        ss.setReuseAddress(true);
+                        ss.bind(new java.net.InetSocketAddress(p));
+                        server = ss;
+                        activePort = p;
+                    } catch (IOException busy) { }
+                }
+                if (server == null) throw new IOException("sem porta livre");
                 while (running) {
                     final Socket s = server.accept();
                     Thread t = new Thread(new Runnable() {

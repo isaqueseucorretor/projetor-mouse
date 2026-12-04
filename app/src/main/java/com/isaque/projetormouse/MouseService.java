@@ -58,7 +58,7 @@ public class MouseService extends Service implements WebServer.Handler {
     private volatile AdbClient.Stream injector;
     private volatile boolean running = true;
 
-    public static final int PORT = 8080;
+    public static final int PORT = 8765;
     static volatile MouseService instance;
 
     private static final String[] MIRROR_WORDS = {
@@ -251,7 +251,8 @@ public class MouseService extends Service implements WebServer.Handler {
     // ---------------- endereço ----------------
     public static String getUrl() {
         String ip = getIp();
-        return ip == null ? null : "http://" + ip + ":" + PORT;
+        int port = WebServer.activePort;
+        return (ip == null || port == 0) ? null : "http://" + ip + ":" + port;
     }
 
     static String getIp() {
