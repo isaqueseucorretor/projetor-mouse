@@ -1,7 +1,9 @@
 package com.isaque.projetormouse;
 
-import android.accessibilityservice.AccessibilityService;
-import android.accessibilityservice.GestureDescription;
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ApplicationInfo;
@@ -16,15 +18,14 @@ import android.graphics.PixelFormat;
 import android.graphics.drawable.GradientDrawable;
 import android.media.AudioManager;
 import android.os.Build;
-import android.os.Bundle;
+import android.os.IBinder;
+import android.provider.Settings;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.DisplayMetrics;
 import android.view.Gravity;
 import android.view.View;
 import android.view.WindowManager;
-import android.view.accessibility.AccessibilityEvent;
-import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -42,12 +43,20 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 /**
- * Coração do app: liga junto com o projetor (o Android reinicia serviços de
- * acessibilidade no boot), sobe o servidor web, mostra o QR e move o cursor.
+ * Coração do app: liga junto com o projetor, sobe o servidor web, mostra o QR,
+ * desenha o cursor e manda toques/teclas pelo ADB do próprio projetor.
  */
-public class MouseService extends AccessibilityService implements WebServer.Handler {
+public class MouseService extends Service implements WebServer.Handler {
+
+    static volatile String status = "Iniciando…";
+    private final ExecutorService act = Executors.newSingleThreadExecutor();
+    private volatile AdbClient adb;
+    private volatile AdbClient.Stream injector;
+    private volatile boolean running = true;
 
     public static final int PORT = 8080;
     static volatile MouseService instance;
@@ -85,14 +94,38 @@ public class MouseService extends AccessibilityService implements WebServer.Hand
     };
 
     // ---------------- ciclo de vida ----------------
+    @Override public IBinder onBind(Intent i) { return null; }
+
     @Override
-    protected void onServiceConnected() {
-        super.onServiceConnected();
+    public int onStartCommand(Intent i, int flags, int id) { return START_STICKY; }
+
+    @Override
+    public void onCreate() {
+        super.onCreate();
         try {
+            goForeground();
             start();
         } catch (Throwable e) {
             App.saveError(this, e);
         }
+    }
+
+    private void goForeground() {
+        Notification.Builder b;
+        if (Build.VERSION.SDK_INT >= 26) {
+            NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+            nm.createNotificationChannel(new NotificationChannel("pm", "Projetor Mouse", NotificationManager.IMPORTANCE_MIN));
+            b = new Notification.Builder(this, "pm");
+        } else {
+            b = new Notification.Builder(this);
+        }
+        b.setSmallIcon(R.drawable.ic_launcher).setContentTitle("Projetor Mouse ativo").setOngoing(true);
+        startForeground(1, b.build());
+    }
+
+    static void startMe(Context c) {
+        Intent i = new Intent(c, MouseService.class);
+        if (Build.VERSION.SDK_INT >= 26) c.startForegroundService(i); else c.startService(i);
     }
 
     private void start() {
@@ -106,22 +139,114 @@ public class MouseService extends AccessibilityService implements WebServer.Hand
         cy = screenH / 2f;
         server = new WebServer(PORT, this);
         server.start();
-        try { createCursor(); } catch (Throwable e) { App.saveError(this, e); }
-        try { createQrBox(); } catch (Throwable e) { App.saveError(this, e); }
-        showQr(true);
+        createOverlays();
+        Thread t = new Thread(new Runnable() {
+            @Override public void run() { adbLoop(); }
+        }, "adb-loop");
+        t.setDaemon(true);
+        t.start();
     }
 
     @Override
     public void onDestroy() {
         instance = null;
+        running = false;
+        if (adb != null) adb.close();
         if (server != null) server.stop();
         try { if (cursor != null) wm.removeView(cursor); } catch (Exception ignored) { }
         try { if (qrBox != null) wm.removeView(qrBox); } catch (Exception ignored) { }
         super.onDestroy();
     }
 
-    @Override public void onAccessibilityEvent(AccessibilityEvent event) { }
-    @Override public void onInterrupt() { }
+    private void createOverlays() {
+        ui.post(new Runnable() {
+            @Override public void run() {
+                if (Build.VERSION.SDK_INT >= 23 && !Settings.canDrawOverlays(MouseService.this)) return;
+                if (cursor == null) try { createCursor(); } catch (Throwable e) { cursor = null; App.saveError(MouseService.this, e); }
+                if (qrBox == null) try { createQrBox(); showQr(true); } catch (Throwable e) { qrBox = null; App.saveError(MouseService.this, e); }
+            }
+        });
+    }
+
+    // ---------------- ADB ----------------
+    private void adbLoop() {
+        while (running) {
+            if (adb == null || !adb.isAlive()) {
+                injector = null;
+                status = "Conectando ao ADB do projetor…";
+                AdbClient c = new AdbClient();
+                try {
+                    try {
+                        c.connect("127.0.0.1", 5555, getFilesDir(), waiting);
+                    } catch (java.net.ConnectException e) {
+                        String ip = getIp();
+                        if (ip == null) throw e;
+                        c = new AdbClient();
+                        c.connect(ip, 5555, getFilesDir(), waiting);
+                    }
+                    adb = c;
+                    setupAfterAdb();
+                    status = "OK";
+                } catch (java.net.ConnectException e) {
+                    status = "ADB desligado: ative a Depuração USB nas Opções do desenvolvedor.";
+                } catch (Throwable e) {
+                    status = "Falha no ADB: " + e.getMessage();
+                }
+            } else if (injector == null || injector.isClosed()) {
+                startInjector();
+            }
+            try { Thread.sleep(3000); } catch (InterruptedException ignored) { }
+        }
+    }
+
+    private final Runnable waiting = new Runnable() {
+        @Override public void run() {
+            status = "Na tela apareceu \"Permitir depuração?\": marque \"Sempre permitir\" e dê OK.";
+        }
+    };
+
+    private void setupAfterAdb() throws Exception {
+        String pkg = getPackageName();
+        adb.exec("appops set " + pkg + " SYSTEM_ALERT_WINDOW allow", 5000);
+        adb.exec("dumpsys deviceidle whitelist +" + pkg, 5000);
+        createOverlays();
+        startInjector();
+    }
+
+    private void startInjector() {
+        try {
+            final AdbClient.Stream s = adb.open("shell:CLASSPATH=" + getApplicationInfo().sourceDir
+                    + " app_process /system/bin " + Injector.class.getName());
+            final java.util.concurrent.CountDownLatch ready = new java.util.concurrent.CountDownLatch(1);
+            s.listener = new AdbClient.OutputListener() {
+                @Override public void onOutput(String text) { if (text.contains("READY")) ready.countDown(); }
+            };
+            if (s.output.toString().contains("READY")) ready.countDown();
+            if (ready.await(15, java.util.concurrent.TimeUnit.SECONDS)) injector = s;
+        } catch (Throwable e) {
+            App.saveError(this, e);
+        }
+    }
+
+    /** Manda para o injetor rápido; se ele não estiver de pé, usa o comando "input". */
+    private void send(final String fast, final String slow) {
+        act.execute(new Runnable() {
+            @Override public void run() {
+                AdbClient a = adb;
+                if (a == null || !a.isAlive()) {
+                    server.broadcast("toast O projetor ainda não liberou o ADB. Veja a tela do projetor.");
+                    return;
+                }
+                try {
+                    AdbClient.Stream inj = injector;
+                    if (inj != null && !inj.isClosed()) a.write(inj, fast + "\n");
+                    else a.exec(slow, 8000);
+                } catch (Throwable e) {
+                    App.saveError(MouseService.this, e);
+                }
+            }
+        });
+    }
 
     // ---------------- endereço ----------------
     public static String getUrl() {
@@ -169,7 +294,8 @@ public class MouseService extends AccessibilityService implements WebServer.Hand
     private WindowManager.LayoutParams overlayParams() {
         WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
                 WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
-                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                Build.VERSION.SDK_INT >= 26 ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+                        : WindowManager.LayoutParams.TYPE_PHONE,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
                         | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
                         | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
@@ -208,6 +334,7 @@ public class MouseService extends AccessibilityService implements WebServer.Hand
             }
         };
         cursorLp = overlayParams();
+        cursorLp.alpha = 0.8f; // deixa os toques passarem por baixo do cursor
         cursorLp.width = size;
         cursorLp.height = size;
         cursorLp.x = (int) cx;
@@ -248,6 +375,7 @@ public class MouseService extends AccessibilityService implements WebServer.Hand
         qrBox.addView(qrText);
 
         WindowManager.LayoutParams lp = overlayParams();
+        lp.alpha = 0.8f;
         lp.gravity = Gravity.BOTTOM | Gravity.RIGHT;
         lp.x = pad;
         lp.y = pad;
@@ -336,16 +464,24 @@ public class MouseService extends AccessibilityService implements WebServer.Hand
                 move(Float.parseFloat(d[0]), Float.parseFloat(d[1]));
                 break;
             }
-            case "c": tap(60); break;
-            case "l": tap(800); break;
+            case "c": tap(false); break;
+            case "l": tap(true); break;
             case "s": scroll(Float.parseFloat(arg)); break;
-            case "b": performGlobalAction(GLOBAL_ACTION_BACK); break;
-            case "h": performGlobalAction(GLOBAL_ACTION_HOME); break;
-            case "r": performGlobalAction(GLOBAL_ACTION_RECENTS); break;
+            case "b": key(4); break;
+            case "h": key(3); break;
+            case "r": key(187); break;
             case "v+": volume(AudioManager.ADJUST_RAISE); break;
             case "v-": volume(AudioManager.ADJUST_LOWER); break;
             case "t": typeText(arg); break;
-            case "enter": pressEnter(); break;
+            case "enter": key(66); break;
+            case "du": key(19); break;
+            case "dd": key(20); break;
+            case "dl": key(21); break;
+            case "dr": key(22); break;
+            case "dok": key(23); break;
+            case "pw": key(26); break;
+            case "mute": key(164); break;
+            case "menu": key(82); break;
             case "qr": showQr(qrBox == null || qrBox.getVisibility() != View.VISIBLE); break;
             case "open": openApp(arg); break;
             case "mirror": mirror(); break;
@@ -372,29 +508,24 @@ public class MouseService extends AccessibilityService implements WebServer.Hand
         showCursor();
     }
 
-    private void tap(long duration) {
+    private void tap(boolean longPress) {
         showCursor();
-        Path path = new Path();
-        path.moveTo(cx, cy);
-        dispatch(path, duration);
+        int x = (int) cx, y = (int) cy;
+        if (longPress) send("l " + x + " " + y, "input swipe " + x + " " + y + " " + x + " " + y + " 800");
+        else send("t " + x + " " + y, "input tap " + x + " " + y);
+    }
+
+    private void key(int code) {
+        send("k " + code, "input keyevent " + code);
     }
 
     private void scroll(float dy) {
         showCursor();
         float dist = Math.max(-screenH * 0.4f, Math.min(screenH * 0.4f, dy * 3));
-        float startY = Math.max(10, Math.min(screenH - 10, cy));
-        float endY = Math.max(1, Math.min(screenH - 1, startY + dist));
-        Path path = new Path();
-        path.moveTo(cx, startY);
-        path.lineTo(cx, endY);
-        dispatch(path, 250);
-    }
-
-    private void dispatch(Path path, long duration) {
-        GestureDescription g = new GestureDescription.Builder()
-                .addStroke(new GestureDescription.StrokeDescription(path, 0, duration))
-                .build();
-        dispatchGesture(g, null, null);
+        int x = (int) cx;
+        int y1 = (int) Math.max(10, Math.min(screenH - 10, cy));
+        int y2 = (int) Math.max(1, Math.min(screenH - 1, y1 + dist));
+        send("w " + x + " " + y1 + " " + x + " " + y2 + " 250", "input swipe " + x + " " + y1 + " " + x + " " + y2 + " 250");
     }
 
     private void volume(int dir) {
@@ -402,30 +533,11 @@ public class MouseService extends AccessibilityService implements WebServer.Hand
         am.adjustStreamVolume(AudioManager.STREAM_MUSIC, dir, AudioManager.FLAG_SHOW_UI);
     }
 
-    private AccessibilityNodeInfo focusedInput() {
-        AccessibilityNodeInfo root = getRootInActiveWindow();
-        return root == null ? null : root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT);
-    }
-
     private void typeText(String text) {
-        AccessibilityNodeInfo node = focusedInput();
-        if (node == null) {
-            server.broadcast("toast Toque primeiro no campo de texto do projetor");
-            return;
-        }
-        CharSequence current = node.getText();
-        boolean hint = Build.VERSION.SDK_INT >= 26 && node.isShowingHintText();
-        String base = (current == null || hint) ? "" : current.toString();
-        Bundle b = new Bundle();
-        b.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, base + text);
-        node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, b);
-    }
-
-    private void pressEnter() {
-        AccessibilityNodeInfo node = focusedInput();
-        if (node != null && Build.VERSION.SDK_INT >= 30) {
-            node.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.getId());
-        }
+        String clean = text.replace('\n', ' ').replace('\r', ' ');
+        String plain = java.text.Normalizer.normalize(clean, java.text.Normalizer.Form.NFD)
+                .replaceAll("\\p{M}", "").replaceAll("[^A-Za-z0-9 .,@_-]", "").replace(" ", "%s");
+        send("x " + clean, "input text '" + plain + "'");
     }
 
     private List<ResolveInfo> launchables() {
@@ -468,6 +580,16 @@ public class MouseService extends AccessibilityService implements WebServer.Hand
         Intent i = pm.getLaunchIntentForPackage(pkg);
         if (i == null) i = pm.getLeanbackLaunchIntentForPackage(pkg);
         if (i == null) return false;
+        final AdbClient a = adb;
+        if (a != null && a.isAlive() && i.getComponent() != null) {
+            final String comp = i.getComponent().flattenToShortString();
+            act.execute(new Runnable() {
+                @Override public void run() {
+                    try { a.exec("am start -n " + comp, 8000); } catch (Throwable e) { App.saveError(MouseService.this, e); }
+                }
+            });
+            return true;
+        }
         i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
         startActivity(i);
         return true;

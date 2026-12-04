@@ -20,6 +20,13 @@
   #pad.active{border-color:#3b82f6}
   .row{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:10px}
   .row.three{grid-template-columns:repeat(3,1fr)}
+  .row.five{grid-template-columns:repeat(5,1fr)}
+  .row.two{grid-template-columns:1fr 1fr}
+  .row.top{margin:0 0 10px}
+  .row.top .btn{flex-direction:row;justify-content:center;gap:8px;padding:10px}
+  .btn.pw b{color:#ef4444}
+  .row.five .btn{padding:12px 2px}
+  .btn.ok b{font-size:17px;font-weight:700}
   .btn{background:#1f2937;border:0;color:#f3f4f6;border-radius:16px;padding:14px 4px;font-size:15px;display:flex;flex-direction:column;align-items:center;gap:3px}
   .btn b{font-size:22px;font-weight:400;line-height:1}
   .btn:active,.chip:active{background:#374151}
@@ -46,12 +53,23 @@
   <button class="chip" onclick="send('qr')">QR na tela</button>
 </header>
 
+<div class="row two top">
+  <button class="btn pw" onclick="if(confirm('Desligar o projetor?'))send('pw')"><b>⏻</b>Desligar</button>
+  <button class="btn" onclick="send('mute')"><b>🔇</b>Mudo</button>
+</div>
 <div id="pad">Deslize para mover o cursor<br>Toque = clique · Segure = clique longo<br>2 dedos = rolar · Toque com 2 dedos = voltar</div>
 
+<div class="row five">
+  <button class="btn" onclick="send('dl')"><b>⬅</b></button>
+  <button class="btn" onclick="send('du')"><b>⬆</b></button>
+  <button class="btn ok" onclick="send('dok')"><b>OK</b></button>
+  <button class="btn" onclick="send('dd')"><b>⬇</b></button>
+  <button class="btn" onclick="send('dr')"><b>➡</b></button>
+</div>
 <div class="row three">
-  <button class="btn" onclick="send('b')"><b>◀</b>Voltar</button>
+  <button class="btn" onclick="send('b')"><b>↩</b>Voltar</button>
+  <button class="btn" onclick="send('menu')"><b>☰</b>Menu</button>
   <button class="btn" onclick="send('h')"><b>⌂</b>Início</button>
-  <button class="btn" onclick="send('r')"><b>▢</b>Abertos</button>
 </div>
 <div class="row">
   <button class="btn" onclick="send('v-')"><b>🔉</b>Vol −</button>
@@ -73,7 +91,7 @@
 <div class="sheet" id="kb" onclick="if(event.target===this)closeSheets()">
   <div class="card">
     <h2>Digitar no projetor</h2>
-    <p>Antes, toque no campo de texto do projetor (ex.: busca do YouTube).</p>
+    <p>Antes, toque no campo de texto do projetor (ex.: busca do YouTube). Acentos são enviados sem acento.</p>
     <input id="kbInput" placeholder="Escreva aqui…" autocomplete="off" enterkeyhint="send">
     <button class="full" onclick="sendText()">Enviar texto</button>
     <button class="full gray" onclick="send('enter')">Confirmar / Enter ⏎</button>

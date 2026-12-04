@@ -56,12 +56,12 @@ public class MainActivity extends Activity {
         root.addView(status);
 
         activate = new Button(this);
-        activate.setText("Ativar o controle (uma vez só)");
+        activate.setText("Abrir Opções do desenvolvedor");
         activate.setTextSize(TypedValue.COMPLEX_UNIT_PX, h / 30f);
         activate.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 try {
-                    startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
+                    startActivity(new Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS));
                 } catch (Exception e) {
                     startActivity(new Intent(Settings.ACTION_SETTINGS));
                 }
@@ -76,6 +76,7 @@ public class MainActivity extends Activity {
         root.addView(err);
 
         setContentView(root);
+        try { MouseService.startMe(this); } catch (Throwable e) { App.saveError(this, e); }
     }
 
     private TextView text(String s, float px, int color) {
@@ -91,8 +92,8 @@ public class MainActivity extends Activity {
     @Override protected void onPause() { super.onPause(); ui.removeCallbacks(tick); }
 
     private void refresh() {
-        if (MouseService.instance == null) BootReceiver.ensureEnabled(this);
-        boolean on = MouseService.instance != null;
+        String st = MouseService.status;
+        boolean on = MouseService.instance != null && "OK".equals(st);
         String u = MouseService.getUrl();
         if (u == null) {
             lastUrl = "";
@@ -108,13 +109,11 @@ public class MainActivity extends Activity {
             status.setTextColor(0xFF34D399);
             activate.setVisibility(View.GONE);
         } else {
-            status.setText(BootReceiver.canSelfEnable(this)
-                    ? "Ativando sozinho… aguarde alguns segundos."
-                    : "Falta 1 passo: ative \"Projetor Mouse\" em Acessibilidade.\n"
-                    + "Se ele desligar sozinho, libere uma vez pelo ADB (veja no celular).");
+            status.setText(st);
             status.setTextColor(0xFFFBBF24);
-            activate.setVisibility(View.VISIBLE);
-            activate.requestFocus();
+            boolean adbOff = st != null && st.startsWith("ADB desligado");
+            activate.setVisibility(adbOff ? View.VISIBLE : View.GONE);
+            if (adbOff) activate.requestFocus();
         }
         String e = App.lastError(this);
         err.setText(e == null ? "" : "Último erro (mande uma foto disto):\n" + e);
